@@ -30,7 +30,7 @@ async function getUser(req) {
 
   return {
     user: { ...user, is_following: !!user.is_following, is_me: me === id },
-    posts: await listPosts({ me, cursor: null, limit: config.pageSize, where: 'p.author_id = @uid', params: { uid: id } }),
+    posts: await listPosts({ me, cursor: null, limit: config.pageSize, where: 'p.author_id = ?', params: [id] }),
     topics: topics.map((t) => ({ ...t, is_pinned: !!t.is_pinned })),
   };
 }
@@ -38,7 +38,8 @@ async function getUser(req) {
 async function getUserPosts(req) {
   const id = toId(req.params.id);
   const { limit, cursor } = pageParams(req.query, config.pageSize);
-  return listPosts({ me: req.user?.id ?? 0, cursor, limit, where: 'p.author_id = @uid', params: { uid: id } });
+  return listPosts({ me: req.user?.id ?? 0, cursor, limit, where: 'p.author_id = ?', params: [id] });
+  
 }
 
 async function toggleFollow(req) {

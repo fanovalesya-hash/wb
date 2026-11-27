@@ -1,43 +1,115 @@
-// Базовый URL. Благодаря прокси из шага 1, мы можем оставить его пустым
-const BASE_URL = '';
+import type {
+  ApiError, User, Post, Comment, Category, Topic, Reply, Message, Conversation, PaginatedPosts, PaginatedTopics
+} from '../types';
 
-type RequestOptions = {
-  method?: string;
-  body?: any;
-};
+const BASE_URL = 'http://localhost:3001'; 
 
-// Главная функция для всех запросов
-async function request(url: string, options: RequestOptions = {}) {
-  const { method = 'GET', body } = options;
-
-  const config: RequestInit = {
-    method,
-    // ОЧЕНЬ ВАЖНО: эта строчка говорит браузеру отправлять куки (наш токен) вместе с запросом
-    credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-  };
-
-  // Если передали данные (например, при регистрации), превращаем их в JSON
-  if (body) {
-    config.body = JSON.stringify(body);
+// Базовый класс для ошибок API
+export class ApiRequestError extends Error {
+  status: number;
+  details?: any;
+  constructor(status: number, message: string, details?: any) {
+    super(message);
+    this.status = status;
+    this.details = details;
   }
-
-  const response = await fetch(`${BASE_URL}${url}`, config);
-  const data = await response.json();
-
-  return {
-    ok: response.ok,
-    status: response.status,
-    data,
-  };
 }
 
-// Экспортируем удобные методы, чтобы потом писать просто api.get('/user/')
+// Универсальная функция для fetch
+async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+  const url = `${BASE_URL}${endpoint}`;
+  
+  const response = await fetch(url, {
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+    credentials: 'include', 
+  });
+
+  let data;
+  try {
+    data = await response.json();
+  } catch (e) {
+    data = null;
+  }
+
+  if (!response.ok) {
+    const errorData = data as ApiError;
+    throw new ApiRequestError(
+      response.status,
+      errorData?.error?.message || 'Произошла ошибка',
+      errorData?.error?.details
+    );
+  }
+
+  return data as T;
+}
+
+// Основной объект API
 export const api = {
-  get: (url: string) => request(url, { method: 'GET' }),
-  post: (url: string, body: any) => request(url, { method: 'POST', body }),
-  put: (url: string, body: any) => request(url, { method: 'PUT', body }),
-  delete: (url: string) => request(url, { method: 'DELETE' }),
+  auth: {
+    register: (body: { username: string; email: string; password: string; display_name?: string }) =>
+      request<{ user: User }>('/auth/register', { method: 'POST', body: JSON.stringify(body) }),
+    
+    login: (body: { login: string; password: string }) =>
+      request<{ user: User }>('/auth/login', { method: 'POST', body: JSON.stringify(body) }),
+    
+    me: () => request<{ user: User; unread_messages: number }>('/auth/me'),
+    logout: () => request<{ ok: boolean }>('/auth/logout', { method: 'POST' }),
+  },
+
+  posts: {
+    feed: (params?: { scope?: 'all' | 'following'; limit?: number; cursor?: number }) => {
+      const qs = new URLSearchParams(params as any).toString();
+      return request<PaginatedPosts>(`/feed?${qs}`);
+    },
+    get: (id: number) => request<{ post: Post; comments: Comment[] }>(`/posts/${id}`),
+    create: (text: string) => request<{ post: Post }>('/posts', { method: 'POST', body: JSON.stringify({ text }) }),
+    delete: (id: number) => request<{ deleted: boolean; id: number }>(`/posts/${id}`, { method: 'DELETE' }),
+    toggleLike: (id: number) => request<{ post_id: number; liked: boolean; likes_count: number }>(`/posts/${id}/like`, { method: 'POST' }),
+    toggleRepost: (id: number) => request<{ post_id: number; reposted: boolean; reposts_count: number }>(`/posts/${id}/repost`, { method: 'POST' }),
+    addComment: (id: number, text: string, parent_id?: number) =>
+      request<{ comment: Comment }>(`/posts/${id}/comments`, { method: 'POST', body: JSON.stringify({ text, parent_id }) }),
+  },
+
+  forum: {
+    categories: () => request<{ items: Category[] }>('/categories'),
+    createCategory: (body: { name: string; slug: string; description?: string; position?: number }) =>
+      request<{ category: Category }>('/categories', { method: 'POST', body: JSON.stringify(body) }),
+    topics: (categoryId: number, page = 1) => request<PaginatedTopics>(`/categories/${categoryId}/topics?page=${page}`),
+    getTopic: (id: number) => request<{ topic: Topic; category: Category; replies: Reply[] }>(`/topics/${id}`),
+    createTopic: (body: { category_id: number; title: string; body: string; is_pinned?: boolean }) =>
+      request<{ topic: Topic; category: Category; replies: Reply[] }>('/topics', { method: 'POST', body: JSON.stringify(body) }),
+    createReply: (topicId: number, body: string, parent_id?: number) =>
+      request<{ reply: Reply }>(`/topics/${topicId}/replies`, { method: 'POST', body: JSON.stringify({ body, parent_id }) }),
+    setTopicFlags: (id: number, flags: { is_pinned?: boolean; is_locked?: boolean }) =>
+      request<{ topic: Topic }>(`/topics/${id}`, { method: 'PATCH', body: JSON.stringify(flags) }),
+  },
+
+  users: {
+    search: (q: string) => request<{ items: User[] }>(`/users/search?q=${encodeURIComponent(q)}`),
+    updateMe: (body: { display_name?: string; bio?: string; avatar_url?: string }) =>
+      request<{ user: User }>('/users/me', { method: 'PATCH', body: JSON.stringify(body) }),
+    getUser: (id: number) => request<{ user: User; posts: PaginatedPosts; topics: Topic[] }>(`/users/${id}`),
+    getUserPosts: (id: number, cursor?: number) => {
+      const qs = cursor ? `?cursor=${cursor}` : '';
+      return request<PaginatedPosts>(`/users/${id}/posts${qs}`);
+    },
+    toggleFollow: (id: number) => request<{ user_id: number; following: boolean; followers_count: number }>(`/users/${id}/follow`, { method: 'POST' }),
+    setRole: (id: number, role: string) => request<{ user_id: number; role: string }>(`/users/${id}/role`, { method: 'PATCH', body: JSON.stringify({ role }) }),
+  },
+
+  messages: {
+    conversations: () => request<{ items: Conversation[]; total_unread: number }>('/conversations'),
+    getConversation: (userId: number, params?: { before?: number; after?: number }) => {
+      const qs = params ? `?${new URLSearchParams(params as any).toString()}` : '';
+      return request<{ conversation_id: number | null; user: User; messages: Message[]; has_more: boolean }>(`/conversations/${userId}${qs}`);
+    },
+    sendMessage: (recipient_id: number, text: string) =>
+      request<{ message: Message }>('/messages', { method: 'POST', body: JSON.stringify({ recipient_id, text }) }),
+    markRead: (messageId: number) => request<{ marked: number; up_to_id: number }>(`/messages/${messageId}/read`, { method: 'POST' }),
+    unreadCount: () => request<{ unread: number }>('/messages/unread'),
+  },
 };

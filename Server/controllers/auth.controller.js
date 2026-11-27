@@ -73,5 +73,9 @@ async function me(req) {
   const { unread } = await db.get('SELECT COUNT(*) AS unread FROM messages WHERE recipient_id = ? AND read_at IS NULL', [req.user.id]);
   return { user, unread_messages: unread };
 }
+async function logout(req, res) {
+  res.clearCookie(config.cookieName);
+  return { ok: true };
+}
 
-module.exports = { register, login, me };
+module.exports = { register, login, me, logout };

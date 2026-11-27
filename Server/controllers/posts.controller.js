@@ -3,14 +3,15 @@ const { config } = require('../config');
 const { badRequest, forbidden, notFound, toId, requireText, pageParams } = require('../utils/http');
 const { publicUser, buildTree } = require('../utils/serialize');
 
+// Обрати внимание: вместо @me теперь стоят ? (вопросы)
 const POST_SELECT = `
   SELECT p.*,
          u.id AS a_id, u.username AS a_username, u.display_name AS a_display_name, u.avatar_url AS a_avatar_url, u.role AS a_role,
          o.id AS o_post_id, o.text AS o_text, o.created_at AS o_created_at,
          o.likes_count AS o_likes_count, o.reposts_count AS o_reposts_count, o.comments_count AS o_comments_count,
          ou.id AS ou_id, ou.username AS ou_username, ou.display_name AS ou_display_name, ou.avatar_url AS ou_avatar_url, ou.role AS ou_role,
-         EXISTS(SELECT 1 FROM post_likes l WHERE l.post_id = COALESCE(p.repost_of_id, p.id) AND l.user_id = @me) AS liked,
-         EXISTS(SELECT 1 FROM posts r WHERE r.repost_of_id = COALESCE(p.repost_of_id, p.id) AND r.author_id = @me) AS reposted
+         EXISTS(SELECT 1 FROM post_likes l WHERE l.post_id = COALESCE(p.repost_of_id, p.id) AND l.user_id = ?) AS liked,
+         EXISTS(SELECT 1 FROM posts r WHERE r.repost_of_id = COALESCE(p.repost_of_id, p.id) AND r.author_id = ?) AS reposted
   FROM posts p
   JOIN users u ON u.id = p.author_id
   LEFT JOIN posts o ON o.id = p.repost_of_id
@@ -37,12 +38,22 @@ function serializePost(row) {
   };
 }
 
-async function listPosts({ me, cursor, limit, where = '1 = 1', params = {} }) {
+async function listPosts({ me, cursor, limit, where = '1 = 1', params = [] }) {
   const db = getDb();
-  const rows = await db.all(
-    `${POST_SELECT} WHERE ${where} ${cursor ? 'AND p.id < @cursor' : ''} ORDER BY p.id DESC LIMIT @limit`,
-    { me, cursor, limit: limit + 1, ...params }
-  );
+  
+  let sql = `${POST_SELECT} WHERE ${where}`;
+  const args = [me, me, ...params];
+  
+  if (cursor) {
+    sql += ` AND p.id < ?`;
+    args.push(cursor);
+  }
+  
+  sql += ` ORDER BY p.id DESC LIMIT ?`;
+  args.push(limit + 1);
+  
+  const rows = await db.all(sql, args);
+  
   const hasMore = rows.length > limit;
   const items = rows.slice(0, limit).map(serializePost);
   return { items, next_cursor: hasMore ? items[items.length - 1].id : null };
@@ -50,7 +61,7 @@ async function listPosts({ me, cursor, limit, where = '1 = 1', params = {} }) {
 
 async function getPostRow(id, me) {
   const db = getDb();
-  return await db.get(`${POST_SELECT} WHERE p.id = @id`, { id, me });
+  return await db.get(`${POST_SELECT} WHERE p.id = ?`, [me, me, id]);
 }
 
 async function feed(req) {
@@ -58,9 +69,10 @@ async function feed(req) {
   const { limit, cursor } = pageParams(req.query, config.pageSize);
   const scope = req.query.scope === 'following' && req.user ? 'following' : 'all';
   const where = scope === 'following'
-      ? '(p.author_id = @me OR p.author_id IN (SELECT following_id FROM follows WHERE follower_id = @me))'
+      ? '(p.author_id = ? OR p.author_id IN (SELECT following_id FROM follows WHERE follower_id = ?))'
       : '1 = 1';
-  return { scope, ...(await listPosts({ me, cursor, limit, where })) };
+  const params = scope === 'following' ? [me, me] : [];
+  return { scope, ...(await listPosts({ me, cursor, limit, where, params })) };
 }
 
 async function getPost(req) {

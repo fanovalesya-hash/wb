@@ -1,23 +1,21 @@
-import React from 'react';
-import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import FeedPage from './pages/FeedPage';
 import LoginPage from './pages/LoginPage';
-import './App.css';
 
 function App() {
   return (
-    <Router>
-      <div className="App">
-        <header className="App-header">
-          <h1>ляля</h1>
-        </header>
+    <BrowserRouter>
+      <Routes>
+        {/* Главная страница теперь - это лента */}
+        <Route path="/" element={<FeedPage />} />
         
-        <main style={{ padding: '20px', color: 'black', background: 'white', minHeight: '100vh' }}>
-          <Routes>
-            <Route path="/" element={<LoginPage />} />
-          </Routes>
-        </main>
-      </div>
-    </Router>
+        {/* Страница логина */}
+        <Route path="/login" element={<LoginPage />} />
+        
+        {/* Если роут не найден, кидаем на главную */}
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </BrowserRouter>
   );
 }
 
