@@ -5,7 +5,7 @@ const { publicUser, buildTree } = require('../utils/serialize');
 
 // Обрати внимание: вместо @me теперь стоят ? (вопросы)
 const POST_SELECT = `
-  SELECT p.*,
+  SELECT p.*, p.images, p.reply_to_post_id,
          u.id AS a_id, u.username AS a_username, u.display_name AS a_display_name, u.avatar_url AS a_avatar_url, u.role AS a_role,
          o.id AS o_post_id, o.text AS o_text, o.created_at AS o_created_at,
          o.likes_count AS o_likes_count, o.reposts_count AS o_reposts_count, o.comments_count AS o_comments_count,
@@ -21,6 +21,8 @@ function serializePost(row) {
   const base = {
     id: row.id, author: publicUser(row, 'a_'), created_at: row.created_at,
     liked: !!row.liked, reposted: !!row.reposted,
+    images: row.images ? JSON.parse(row.images) : [], // <--- ДОБАВИЛИ
+    reply_to_post_id: row.reply_to_post_id,
   };
   if (row.repost_of_id) {
     return {
@@ -68,19 +70,56 @@ async function feed(req) {
   const me = req.user?.id ?? 0;
   const { limit, cursor } = pageParams(req.query, config.pageSize);
   const scope = req.query.scope === 'following' && req.user ? 'following' : 'all';
-  const where = scope === 'following'
-      ? '(p.author_id = ? OR p.author_id IN (SELECT following_id FROM follows WHERE follower_id = ?))'
-      : '1 = 1';
+
+  // В ленте показываем только корневые посты (не ответы) и репосты
+  let where = `(p.reply_to_post_id IS NULL OR p.repost_of_id IS NOT NULL)`;
+
+  if (scope === 'following') {
+    where += ` AND (p.author_id = ? OR p.author_id IN (SELECT following_id FROM follows WHERE follower_id = ?))`;
+  }
+
   const params = scope === 'following' ? [me, me] : [];
+
+  // Скрываем оригинал, если текущий юзер сделал репост
+  if (me > 0) {
+    where += ` AND NOT (p.repost_of_id IS NULL AND EXISTS(SELECT 1 FROM posts r WHERE r.repost_of_id = p.id AND r.author_id = ?))`;
+    params.push(me);
+  }
+
   return { scope, ...(await listPosts({ me, cursor, limit, where, params })) };
+}
+
+async function editPost(req) {
+  const db = getDb();
+  const id = toId(req.params.id);
+  const post = await db.get('SELECT author_id FROM posts WHERE id = ?', [id]);
+  if (!post) throw notFound('Пост не найден');
+  if (post.author_id !== req.user.id) throw forbidden('Можно редактировать только свои посты');
+  
+  const text = req.body?.text ? requireText(req.body.text, 'Текст', config.postMaxLength) : '';
+  const images = Array.isArray(req.body?.images) ? JSON.stringify(req.body.images) : '[]';
+  
+  if (!text && images === '[]') throw badRequest('Пост не может быть пустым');
+
+  await db.run('UPDATE posts SET text = ?, images = ? WHERE id = ?', [text, images, id]);
+  
+  return { post: serializePost(await getPostRow(id, req.user.id)) };
 }
 
 async function getPost(req) {
   const db = getDb();
   const id = toId(req.params.id);
-  const row = await getPostRow(id, req.user?.id ?? 0);
-  if (!row) throw notFound('Пост не найден');
+  
+  // Ищем корневой пост, если передан ID из середины треда
+  const current = await db.get('SELECT reply_to_post_id FROM posts WHERE id = ?', [id]);
+  if (!current) throw notFound('Пост не найден');
+  const rootId = current.reply_to_post_id || id;
 
+  const row = await getPostRow(rootId, req.user?.id ?? 0);
+  
+  // Получаем все посты в этом треде
+  const threadRows = await db.all(`${POST_SELECT} WHERE p.reply_to_post_id = ? OR p.id = ? ORDER BY p.id ASC`, [req.user?.id ?? 0, req.user?.id ?? 0, rootId, rootId]);
+  
   const targetId = row.repost_of_id || row.id;
   const commentsRows = await db.all(
     `SELECT c.id, c.parent_id, c.text, c.created_at,
@@ -91,13 +130,25 @@ async function getPost(req) {
   );
   const comments = commentsRows.map((c) => ({ id: c.id, parent_id: c.parent_id, text: c.text, created_at: c.created_at, author: publicUser(c, 'a_') }));
 
-  return { post: serializePost(row), comments: buildTree(comments) };
+  return { 
+    post: serializePost(row), 
+    thread: threadRows.map(serializePost), // Отдаем весь тред
+    comments: buildTree(comments) 
+  };
 }
 
 async function createPost(req, res) {
   const db = getDb();
-  const text = requireText(req.body?.text, 'Текст', config.postMaxLength);
-  const result = await db.run('INSERT INTO posts (author_id, text) VALUES (?, ?)', [req.user.id, text]);
+  const text = req.body?.text ? requireText(req.body.text, 'Текст', config.postMaxLength) : '';
+  const images = Array.isArray(req.body?.images) ? JSON.stringify(req.body.images) : '[]';
+  const replyTo = req.body?.reply_to_post_id ? toId(req.body.reply_to_post_id, 'reply_to_post_id') : null;
+  
+  if (!text && images === '[]') throw badRequest('Пост не может быть пустым');
+
+  const result = await db.run(
+    'INSERT INTO posts (author_id, text, images, reply_to_post_id) VALUES (?, ?, ?, ?)', 
+    [req.user.id, text, images, replyTo]
+  );
   res.status(201);
   return { post: serializePost(await getPostRow(result.lastID, req.user.id)) };
 }
@@ -178,6 +229,22 @@ async function addComment(req, res) {
   return { comment: { ...comment, author: req.user, children: [] } };
 }
 
+async function editPost(req) {
+  const db = getDb();
+  const id = toId(req.params.id);
+  const post = await db.get('SELECT author_id FROM posts WHERE id = ?', [id]);
+  if (!post) throw notFound('Пост не найден');
+  if (post.author_id !== req.user.id) throw forbidden('Можно редактировать только свои посты');
+  
+  const text = req.body?.text ? requireText(req.body.text, 'Текст', config.postMaxLength) : '';
+  const images = Array.isArray(req.body?.images) ? JSON.stringify(req.body.images) : '[]';
+  
+  if (!text && images === '[]') throw badRequest('Пост не может быть пустым');
+
+  await db.run('UPDATE posts SET text = ?, images = ? WHERE id = ?', [text, images, id]);
+  
+  return { post: serializePost(await getPostRow(id, req.user.id)) };
+}
 async function deletePost(req) {
   const id = toId(req.params.id);
   
@@ -196,4 +263,4 @@ async function deletePost(req) {
   return { deleted: true, id };
 }
 
-module.exports = { feed, getPost, createPost, toggleLike, toggleRepost, addComment, deletePost, listPosts };
+module.exports = { feed, getPost, createPost, editPost, toggleLike, toggleRepost, addComment, deletePost, listPosts };

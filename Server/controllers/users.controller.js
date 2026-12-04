@@ -9,15 +9,16 @@ async function getUser(req) {
   const id = toId(req.params.id);
   const me = req.user?.id ?? 0;
   
+  // Заменили @me и @id на ?
   const user = await db.get(
     `SELECT u.id, u.username, u.display_name, u.bio, u.avatar_url, u.role, u.karma, u.created_at,
             (SELECT COUNT(*) FROM follows WHERE following_id = u.id) AS followers_count,
             (SELECT COUNT(*) FROM follows WHERE follower_id = u.id) AS following_count,
             (SELECT COUNT(*) FROM posts WHERE author_id = u.id AND repost_of_id IS NULL) AS posts_count,
             (SELECT COUNT(*) FROM topics WHERE author_id = u.id) AS topics_count,
-            EXISTS(SELECT 1 FROM follows WHERE follower_id = @me AND following_id = u.id) AS is_following
-     FROM users u WHERE u.id = @id`,
-    { id, me }
+            EXISTS(SELECT 1 FROM follows WHERE follower_id = ? AND following_id = u.id) AS is_following
+     FROM users u WHERE u.id = ?`,
+    [me, id] // Передаем массив параметров в нужном порядке
   );
   if (!user) throw notFound('Пользователь не найден');
 
@@ -30,6 +31,7 @@ async function getUser(req) {
 
   return {
     user: { ...user, is_following: !!user.is_following, is_me: me === id },
+    // Убедись, что здесь params: [id], а не { uid: id }
     posts: await listPosts({ me, cursor: null, limit: config.pageSize, where: 'p.author_id = ?', params: [id] }),
     topics: topics.map((t) => ({ ...t, is_pinned: !!t.is_pinned })),
   };

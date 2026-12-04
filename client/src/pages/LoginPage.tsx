@@ -74,6 +74,9 @@ export default function LoginPage() {
           {loading ? 'Вход...' : 'Войти'}
         </button>
       </form>
+      <p style={{ marginTop: '20px', textAlign: 'center' }}>
+        Нет аккаунта? <a href="/register" style={{ color: '#1da1f2', textDecoration: 'none' }}>Зарегистрироваться</a>
+      </p>
     </div>
   );
 }

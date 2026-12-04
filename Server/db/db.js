@@ -25,6 +25,8 @@ CREATE TABLE IF NOT EXISTS posts (
   id             INTEGER PRIMARY KEY AUTOINCREMENT,
   author_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   text           TEXT    NOT NULL DEFAULT '',
+  images         TEXT    NOT NULL DEFAULT '[]', -- НОВОЕ ПОЛЕ (храним JSON-массив ссылок)
+  reply_to_post_id INTEGER REFERENCES posts(id) ON DELETE CASCADE, -- НОВОЕ ПОЛЕ (для тредов)
   repost_of_id   INTEGER REFERENCES posts(id) ON DELETE CASCADE,
   likes_count    INTEGER NOT NULL DEFAULT 0,
   reposts_count  INTEGER NOT NULL DEFAULT 0,

@@ -65,8 +65,19 @@ export const api = {
       const qs = new URLSearchParams(params as any).toString();
       return request<PaginatedPosts>(`/feed?${qs}`);
     },
-    get: (id: number) => request<{ post: Post; comments: Comment[] }>(`/posts/${id}`),
-    create: (text: string) => request<{ post: Post }>('/posts', { method: 'POST', body: JSON.stringify({ text }) }),
+    get: (id: number) => request<{ post: Post; thread: Post[]; comments: Comment[] }>(`/posts/${id}`), // Теперь возвращает thread
+    create: (data: { text?: string; images?: string[]; reply_to_post_id?: number | null }) => 
+      request<{ post: Post }>('/posts', { method: 'POST', body: JSON.stringify(data) }),
+    
+    uploadImages: async (files: FileList) => {
+      const formData = new FormData();
+      Array.from(files).forEach(f => formData.append('images', f));
+      const res = await fetch('http://localhost:3001/upload', { method: 'POST', body: formData, credentials: 'include' });
+      if (!res.ok) throw new Error('Ошибка загрузки фото');
+      return (await res.json()) as { urls: string[] };
+    },
+    edit: (id: number, data: { text?: string; images?: string[] }) => 
+      request<{ post: Post }>(`/posts/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
     delete: (id: number) => request<{ deleted: boolean; id: number }>(`/posts/${id}`, { method: 'DELETE' }),
     toggleLike: (id: number) => request<{ post_id: number; liked: boolean; likes_count: number }>(`/posts/${id}/like`, { method: 'POST' }),
     toggleRepost: (id: number) => request<{ post_id: number; reposted: boolean; reposts_count: number }>(`/posts/${id}/repost`, { method: 'POST' }),

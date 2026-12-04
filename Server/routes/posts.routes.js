@@ -8,6 +8,7 @@ const router = Router();
 router.get('/feed', optionalAuth, handle(posts.feed));
 router.get('/posts/:id', optionalAuth, handle(posts.getPost));
 router.post('/posts', requireAuth, handle(posts.createPost));
+router.patch('/posts/:id', requireAuth, handle(posts.editPost));
 router.delete('/posts/:id', requireAuth, handle(posts.deletePost));
 router.post('/posts/:id/like', requireAuth, handle(posts.toggleLike));
 router.post('/posts/:id/repost', requireAuth, handle(posts.toggleRepost));

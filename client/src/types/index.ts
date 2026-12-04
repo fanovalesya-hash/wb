@@ -34,6 +34,8 @@ export interface Post {
   comments_count?: number;
   // Поля для репоста
   original?: Post | null; 
+  images: string[]; // <--- Добавили
+  reply_to_post_id: number | null;
 }
 
 export interface Comment {

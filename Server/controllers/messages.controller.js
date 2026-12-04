@@ -26,13 +26,13 @@ async function listConversations(req) {
     `SELECT c.id, c.last_message_at,
             u.id AS u_id, u.username AS u_username, u.display_name AS u_display_name, u.avatar_url AS u_avatar_url, u.role AS u_role,
             m.id AS m_id, m.text AS m_text, m.sender_id AS m_sender_id, m.read_at AS m_read_at, m.created_at AS m_created_at,
-            (SELECT COUNT(*) FROM messages x WHERE x.conversation_id = c.id AND x.recipient_id = @me AND x.read_at IS NULL) AS unread_count
+            (SELECT COUNT(*) FROM messages x WHERE x.conversation_id = c.id AND x.recipient_id = ? AND x.read_at IS NULL) AS unread_count
      FROM conversations c
-     JOIN users u ON u.id = CASE WHEN c.user_a_id = @me THEN c.user_b_id ELSE c.user_a_id END
+     JOIN users u ON u.id = CASE WHEN c.user_a_id = ? THEN c.user_b_id ELSE c.user_a_id END
      LEFT JOIN messages m ON m.id = c.last_message_id
-     WHERE c.user_a_id = @me OR c.user_b_id = @me
+     WHERE c.user_a_id = ? OR c.user_b_id = ?
      ORDER BY c.last_message_at DESC`,
-    { me }
+    [me, me, me, me] // Передаем id пользователя 4 раза, так как в запросе 4 знака вопроса
   );
 
   const items = rows.map((r) => ({
