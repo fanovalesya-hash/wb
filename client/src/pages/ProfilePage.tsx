@@ -22,6 +22,9 @@ export default function ProfilePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
+  const [activeTab, setActiveTab] = useState<'posts' | 'bookmarks'>('posts');
+  const [bookmarks, setBookmarks] = useState<Post[]>([]);
+
   // Выносим loadData наверх и оборачиваем в useCallback
   const loadData = useCallback(async () => {
     try {
@@ -55,6 +58,18 @@ export default function ProfilePage() {
       alert(err.message);
     }
   };
+  const loadBookmarks = async () => {
+    try {
+      const data = await api.users.getBookmarks();
+      setBookmarks(data.items);
+    } catch (err) { console.error(err); }
+  };
+
+  useEffect(() => {
+    if (me?.id === userId && activeTab === 'bookmarks') {
+      loadBookmarks();
+    }
+  }, [me, userId, activeTab]);
 
   if (loading) return <div style={{ padding: '20px' }}>Загрузка профиля...</div>;
   if (error) return <div style={{ color: 'red', padding: '20px' }}>{error}</div>;
@@ -147,22 +162,58 @@ export default function ProfilePage() {
         </div>
       </div>
 
-      {/* Посты пользователя */}
-      <h3>Посты {profile.display_name}</h3>
+            {/* Вкладки (только для своего профиля) */}
+      {me?.id === profile.id ? (
+        <div style={{ display: 'flex', borderBottom: '1px solid #e1e8ed', marginBottom: '20px' }}>
+          <button 
+            onClick={() => setActiveTab('posts')} 
+            style={{ padding: '15px 20px', background: 'none', border: 'none', borderBottom: activeTab === 'posts' ? '3px solid #1da1f2' : '3px solid transparent', color: activeTab === 'posts' ? '#1da1f2' : '#657786', fontWeight: 'bold', cursor: 'pointer', fontSize: '16px' }}
+          >
+            Посты
+          </button>
+          <button 
+            onClick={() => setActiveTab('bookmarks')} 
+            style={{ padding: '15px 20px', background: 'none', border: 'none', borderBottom: activeTab === 'bookmarks' ? '3px solid #1da1f2' : '3px solid transparent', color: activeTab === 'bookmarks' ? '#1da1f2' : '#657786', fontWeight: 'bold', cursor: 'pointer', fontSize: '16px' }}
+          >
+            Закладки
+          </button>
+        </div>
+      ) : (
+        <h3>Посты {profile.display_name}</h3>
+      )}
+
+      {/* Контент вкладок */}
       <div style={{ display: 'flex', flexDirection: 'column' }}>
-        {posts.length === 0 ? (
-          <p>Пользователь еще не писал постов.</p>
+        {activeTab === 'posts' ? (
+          posts.length === 0 ? (
+            <p>Пользователь еще не писал постов.</p>
+          ) : (
+            posts.map(post => (
+              <PostCard 
+                key={post.id} 
+                post={post} 
+                me={me} 
+                onUpdate={(updated) => setPosts(posts.map(p => p.id === updated.id ? updated : p))} 
+                onDelete={(deletedId) => setPosts(posts.filter(p => p.id !== deletedId))} 
+                onReload={loadData} 
+              />
+            ))
+          )
         ) : (
-          posts.map(post => (
-            <PostCard 
-              key={post.id} 
-              post={post} 
-              me={me} 
-              onUpdate={(updated) => setPosts(posts.map(p => p.id === updated.id ? updated : p))} 
-              onDelete={(deletedId) => setPosts(posts.filter(p => p.id !== deletedId))} 
-              onReload={loadData} 
-            />
-          ))
+          bookmarks.length === 0 ? (
+            <p>У вас пока нет сохраненных постов.</p>
+          ) : (
+            bookmarks.map(post => (
+              <PostCard 
+                key={post.id} 
+                post={post} 
+                me={me} 
+                onUpdate={(updated) => setBookmarks(bookmarks.map(p => p.id === updated.id ? updated : p))} 
+                onDelete={(deletedId) => setBookmarks(bookmarks.filter(p => p.id !== deletedId))} 
+                onReload={loadBookmarks} 
+              />
+            ))
+          )
         )}
       </div>
     </div>

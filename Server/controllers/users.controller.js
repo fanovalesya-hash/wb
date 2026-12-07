@@ -96,6 +96,16 @@ async function searchUsers(req) {
   );
   return { items: items.map((u) => publicUser(u)) };
 }
+async function getBookmarks(req) {
+  const { limit, cursor } = pageParams(req.query, config.pageSize);
+  return listPosts({ 
+    me: req.user.id, 
+    cursor, 
+    limit, 
+    where: 'p.id IN (SELECT post_id FROM bookmarks WHERE user_id = ?)', 
+    params: [req.user.id] 
+  });
+}
 
 async function setRole(req) {
   const db = getDb();

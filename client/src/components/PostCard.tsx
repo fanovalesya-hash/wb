@@ -10,9 +10,10 @@ interface Props {
   onDelete: (id: number) => void;
   onReload: () => void;
   isDetail?: boolean; 
+  thread_count?: number;
 }
 
-export default function PostCard({ post, me, onUpdate, onDelete, onReload, isDetail = false }: Props) {
+export default function PostCard({ post, me, onUpdate, onDelete, onReload, isDetail = false, thread_count }: Props) {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [lightbox, setLightbox] = useState<{ urls: string[], index: number } | null>(null);
 
@@ -46,6 +47,21 @@ export default function PostCard({ post, me, onUpdate, onDelete, onReload, isDet
       onDelete(post.id);
     } catch (err: any) { alert(err.message); }
   };
+  const handleShare = () => {
+    const url = `${window.location.origin}/post/${displayPost.id}`;
+    navigator.clipboard.writeText(url);
+    alert('Ссылка на пост скопирована!');
+  };
+  const handleBookmark = async () => {
+    try {
+      const res = await api.posts.toggleBookmark(displayPost.id);
+      if (post.type === 'repost' && post.original) {
+        onUpdate({ ...post, original: { ...post.original, bookmarked: res.bookmarked } });
+      } else {
+        onUpdate({ ...post, bookmarked: res.bookmarked });
+      }
+    } catch (err: any) { alert(err.message); }
+  };
 
   return (
     <div style={{ border: '1px solid #e1e8ed', borderRadius: '8px', padding: '15px', background: '#fff', position: 'relative', marginBottom: '15px' }}>
@@ -71,7 +87,6 @@ export default function PostCard({ post, me, onUpdate, onDelete, onReload, isDet
               
               {isMenuOpen && (
                 <div style={{ position: 'absolute', right: 0, top: '100%', background: '#fff', border: '1px solid #e1e8ed', borderRadius: '4px', boxShadow: '0 2px 5px rgba(0,0,0,0.1)', zIndex: 10, width: '150px' }}>
-                  {/* ССЫЛКА НА СТРАНИЦУ РЕДАКТИРОВАНИЯ */}
                   {isMyPost && (
                     <Link to={`/edit/${displayPost.id}`} style={{ display: 'block', padding: '10px', cursor: 'pointer', borderBottom: '1px solid #eee', textDecoration: 'none', color: 'inherit' }}>
                       Редактировать
@@ -113,7 +128,7 @@ export default function PostCard({ post, me, onUpdate, onDelete, onReload, isDet
                 width: '100%', 
                 height: 'auto', 
                 maxHeight: displayPost.images.length === 1 ? '400px' : '200px',
-                objectFit: 'contain', // Не обрезаем картинки
+                objectFit: 'contain',
                 backgroundColor: '#f5f8fa',
                 border: '1px solid #e1e8ed',
                 cursor: 'pointer'
@@ -123,7 +138,16 @@ export default function PostCard({ post, me, onUpdate, onDelete, onReload, isDet
         </div>
       )}
 
-      <div style={{ display: 'flex', gap: '20px', color: '#657786', fontSize: '14px', borderTop: isDetail ? '1px solid #e1e8ed' : 'none', paddingTop: isDetail ? '15px' : '0' }}>
+      {/* Кнопка Показать ветку (вынесена из картинок) */}
+      {!isDetail && (thread_count || 0) > 0 && (
+        <div style={{ marginTop: '10px', marginBottom: '10px' }}>
+          <Link to={`/post/${displayPost.id}`} style={{ color: '#1da1f2', textDecoration: 'none', fontSize: '14px', fontWeight: 'bold' }}>
+            Показать ветку ({thread_count})
+          </Link>
+        </div>
+      )}
+
+            <div style={{ display: 'flex', gap: '20px', color: '#657786', fontSize: '14px', borderTop: (isDetail || (displayPost.images && displayPost.images.length > 0)) ? '1px solid #e1e8ed' : 'none', paddingTop: (isDetail || (displayPost.images && displayPost.images.length > 0)) ? '15px' : '0' }}>
         <button onClick={handleLike} style={{ background: 'none', border: 'none', cursor: 'pointer', color: displayPost.liked ? 'red' : '#657786', display: 'flex', alignItems: 'center', gap: '5px', padding: 0 }}>
           {displayPost.liked ? '❤️' : '🤍'} {displayPost.likes_count || 0}
         </button>
@@ -135,6 +159,15 @@ export default function PostCard({ post, me, onUpdate, onDelete, onReload, isDet
         <Link to={`/post/${displayPost.id}`} style={{ textDecoration: 'none', color: '#657786', display: 'flex', alignItems: 'center', gap: '5px' }}>
           💬 {displayPost.comments_count || 0}
         </Link>
+
+        {/* НОВЫЕ КНОПКИ */}
+        <button onClick={handleBookmark} style={{ background: 'none', border: 'none', cursor: 'pointer', color: displayPost.bookmarked ? '#1da1f2' : '#657786', display: 'flex', alignItems: 'center', gap: '5px', padding: 0 }}>
+          {displayPost.bookmarked ? '🔖' : '📑'}
+        </button>
+
+        <button onClick={handleShare} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#657786', display: 'flex', alignItems: 'center', gap: '5px', padding: 0 }}>
+          🔗
+        </button>
       </div>
 
       {/* МОДАЛЬНОЕ ОКНО (ЛАЙТБОКС) ДЛЯ ПРОСМОТРА ФОТО */}

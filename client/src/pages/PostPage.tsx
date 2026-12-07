@@ -57,7 +57,7 @@ export default function PostPage() {
   const navigate = useNavigate();
 
   const [post, setPost] = useState<Post | null>(null);
-  const [thread, setThread] = useState<Post[]>([]); // Стейт для тредов
+  const [thread, setThread] = useState<Post[]>([]);
   const [comments, setComments] = useState<Comment[]>([]);
   const [me, setMe] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
@@ -72,7 +72,7 @@ export default function PostPage() {
         api.auth.me().catch(() => null)
       ]);
       setPost(postData.post);
-      setThread(postData.thread || []); // Сохраняем тред
+      setThread(postData.thread || []);
       setComments(postData.comments);
       if (meData) setMe(meData.user);
     } catch (err: any) {
@@ -98,51 +98,81 @@ export default function PostPage() {
   if (error) return <div style={{ color: 'red', padding: '20px' }}>{error}</div>;
   if (!post) return null;
 
-    return (
+  return (
     <div style={{ maxWidth: '800px', margin: '0 auto', padding: '20px' }}>
       <Link to="/" style={{ color: '#1da1f2', textDecoration: 'none', marginBottom: '15px', display: 'inline-block' }}>
         ← Назад в ленту
       </Link>
 
-      {/* Выводим весь тред по порядку (сверху вниз) */}
-      <div style={{ borderLeft: '3px solid #e1e8ed', marginLeft: '15px', paddingLeft: '20px' }}>
-        {thread.map((t, index) => (
-          <div key={t.id} style={{ position: 'relative', marginBottom: '15px' }}>
-            {/* Точка-маркер на линии */}
-            <div style={{ position: 'absolute', left: '-26px', top: '20px', width: '10px', height: '10px', borderRadius: '50%', background: '#1da1f2' }}></div>
-            
-            <PostCard 
-              post={t} 
-              me={me} 
-              onUpdate={(updated) => {
-                 setThread(thread.map(item => item.id === updated.id ? updated : item));
-                 if (post && post.id === updated.id) setPost(updated);
-              }} 
-              onDelete={() => navigate('/')} 
-              onReload={loadData} 
-              isDetail={true}
-            />
-            
-            {/* Кнопка "Добавить в ветку" для автора каждого поста в треде */}
-            {me && me.id === t.author.id && (
-              <div style={{ marginTop: '-10px', marginBottom: '20px' }}>
-                <Link to={`/compose?reply_to=${t.id}`} style={{ color: '#1da1f2', textDecoration: 'none', fontSize: '14px', fontWeight: 'bold' }}>
-                  + Добавить еще один пост в эту ветку
-                </Link>
+      {/* ВЫВОД ЦЕПОЧКИ ПОСТОВ (ВЕТКИ) */}
+      <div style={{ position: 'relative' }}>
+        {thread.map((t, index) => {
+          const isCurrent = t.id === post.id; // Это тот пост, который мы открыли?
+          
+          return (
+            <div key={t.id} style={{ position: 'relative', paddingBottom: '10px' }}>
+              
+              {/* Соединительная линия ветки */}
+              {index !== thread.length - 1 && (
+                <div style={{ position: 'absolute', left: '35px', top: '50px', bottom: '-10px', width: '2px', background: '#e1e8ed', zIndex: 0 }}></div>
+              )}
+
+              <div style={{ position: 'relative', zIndex: 1 }}>
+                <PostCard 
+                  post={t} 
+                  me={me} 
+                  onUpdate={(updated) => {
+                    setThread(thread.map(item => item.id === updated.id ? updated : item));
+                    if (isCurrent) setPost(updated);
+                  }} 
+                  onDelete={() => navigate('/')} 
+                  onReload={loadData} 
+                  isDetail={isCurrent} // Кликабельны все, кроме открытого
+                  thread_count={t.thread_count} // Передаем счетчик ветки
+                />
               </div>
-            )}
-          </div>
-        ))}
+
+              {/* Кнопка "Добавить в ветку" (только для автора и только под последним постом) */}
+              {me && me.id === t.author.id && index === thread.length - 1 && (
+                <div style={{ marginTop: '-5px', marginBottom: '15px', marginLeft: '50px' }}>
+                  <Link to={`/compose?reply_to=${t.id}`} style={{ color: '#1da1f2', textDecoration: 'none', fontSize: '14px', fontWeight: 'bold' }}>
+                    + Добавить еще один пост в эту ветку
+                  </Link>
+                </div>
+              )}
+            </div>
+          );
+        })}
       </div>
 
-      {/* ... Дальше идет блок формы для комментариев и вывод самих комментариев ... */}
+      <hr style={{ border: 'none', borderTop: '1px solid #e1e8ed', margin: '20px 0' }} />
+
+      {/* ФОРМА И ВЫВОД КОММЕНТАРИЕВ (для текущего поста) */}
+      {me ? (
+        <form onSubmit={handleAddComment} style={{ marginBottom: '20px', display: 'flex', gap: '10px' }}>
+          <input
+            type="text"
+            value={newComment}
+            onChange={(e) => setNewComment(e.target.value)}
+            placeholder="Написать комментарий к этому посту..."
+            style={{ flex: 1, padding: '12px', borderRadius: '20px', border: '1px solid #ccc' }}
+          />
+          <button type="submit" style={{ padding: '10px 20px', background: '#1da1f2', color: '#fff', border: 'none', borderRadius: '20px', cursor: 'pointer', fontWeight: 'bold' }}>
+            Ответить
+          </button>
+        </form>
+      ) : (
+        <div style={{ marginTop: '20px', marginBottom: '20px', padding: '15px', background: '#f5f8fa', borderRadius: '8px', textAlign: 'center' }}>
+          <Link to="/login" style={{ color: '#1da1f2', fontWeight: 'bold' }}>Войдите</Link>, чтобы оставить комментарий.
+        </div>
+      )}
 
       <h3>Комментарии ({comments.length})</h3>
       <div style={{ display: 'flex', flexDirection: 'column' }}>
         {comments.length === 0 ? (
           <p style={{ color: '#657786' }}>Пока нет комментариев. Будьте первым!</p>
         ) : (
-          comments.map(comment => ( // <-- Убрали лишние фигурные скобки
+          comments.map(comment => (
             <CommentItem key={comment.id} comment={comment} postId={postId} me={me} onReplySuccess={loadData} />
           ))
         )}

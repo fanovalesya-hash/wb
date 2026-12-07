@@ -11,5 +11,6 @@ router.get('/users/:id', optionalAuth, handle(users.getUser));
 router.get('/users/:id/posts', optionalAuth, handle(users.getUserPosts));
 router.post('/users/:id/follow', requireAuth, handle(users.toggleFollow));
 router.patch('/users/:id/role', requireAuth, requireRole('admin'), handle(users.setRole));
+router.get('/users/me/bookmarks', requireAuth, handle(users.getBookmarks));
 
 module.exports = router;

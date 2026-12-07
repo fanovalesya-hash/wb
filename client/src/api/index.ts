@@ -82,7 +82,8 @@ export const api = {
     toggleLike: (id: number) => request<{ post_id: number; liked: boolean; likes_count: number }>(`/posts/${id}/like`, { method: 'POST' }),
     toggleRepost: (id: number) => request<{ post_id: number; reposted: boolean; reposts_count: number }>(`/posts/${id}/repost`, { method: 'POST' }),
     addComment: (id: number, text: string, parent_id?: number) =>
-      request<{ comment: Comment }>(`/posts/${id}/comments`, { method: 'POST', body: JSON.stringify({ text, parent_id }) }),
+    request<{ comment: Comment }>(`/posts/${id}/comments`, { method: 'POST', body: JSON.stringify({ text, parent_id }) }),
+    toggleBookmark: (id: number) => request<{ post_id: number; bookmarked: boolean }>(`/posts/${id}/bookmark`, { method: 'POST' }),
   },
 
   forum: {
@@ -110,6 +111,10 @@ export const api = {
     },
     toggleFollow: (id: number) => request<{ user_id: number; following: boolean; followers_count: number }>(`/users/${id}/follow`, { method: 'POST' }),
     setRole: (id: number, role: string) => request<{ user_id: number; role: string }>(`/users/${id}/role`, { method: 'PATCH', body: JSON.stringify({ role }) }),
+    getBookmarks: (cursor?: number) => {
+      const qs = cursor ? `?cursor=${cursor}` : '';
+      return request<PaginatedPosts>(`/users/me/bookmarks${qs}`);
+    },
   },
 
   messages: {

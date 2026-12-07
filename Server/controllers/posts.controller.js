@@ -3,15 +3,17 @@ const { config } = require('../config');
 const { badRequest, forbidden, notFound, toId, requireText, pageParams } = require('../utils/http');
 const { publicUser, buildTree } = require('../utils/serialize');
 
-// Обрати внимание: вместо @me теперь стоят ? (вопросы)
+// ВНИМАНИЕ: Теперь здесь 3 знака вопроса (для liked, reposted и bookmarked)
 const POST_SELECT = `
-  SELECT p.*, p.images, p.reply_to_post_id,
+  SELECT p.*,
+         (SELECT COUNT(*) FROM posts r WHERE r.reply_to_post_id = p.id) AS thread_count,
          u.id AS a_id, u.username AS a_username, u.display_name AS a_display_name, u.avatar_url AS a_avatar_url, u.role AS a_role,
          o.id AS o_post_id, o.text AS o_text, o.created_at AS o_created_at,
          o.likes_count AS o_likes_count, o.reposts_count AS o_reposts_count, o.comments_count AS o_comments_count,
          ou.id AS ou_id, ou.username AS ou_username, ou.display_name AS ou_display_name, ou.avatar_url AS ou_avatar_url, ou.role AS ou_role,
          EXISTS(SELECT 1 FROM post_likes l WHERE l.post_id = COALESCE(p.repost_of_id, p.id) AND l.user_id = ?) AS liked,
-         EXISTS(SELECT 1 FROM posts r WHERE r.repost_of_id = COALESCE(p.repost_of_id, p.id) AND r.author_id = ?) AS reposted
+         EXISTS(SELECT 1 FROM posts r WHERE r.repost_of_id = COALESCE(p.repost_of_id, p.id) AND r.author_id = ?) AS reposted,
+         EXISTS(SELECT 1 FROM bookmarks b WHERE b.post_id = COALESCE(p.repost_of_id, p.id) AND b.user_id = ?) AS bookmarked
   FROM posts p
   JOIN users u ON u.id = p.author_id
   LEFT JOIN posts o ON o.id = p.repost_of_id
@@ -20,9 +22,10 @@ const POST_SELECT = `
 function serializePost(row) {
   const base = {
     id: row.id, author: publicUser(row, 'a_'), created_at: row.created_at,
-    liked: !!row.liked, reposted: !!row.reposted,
-    images: row.images ? JSON.parse(row.images) : [], // <--- ДОБАВИЛИ
+    liked: !!row.liked, reposted: !!row.reposted, bookmarked: !!row.bookmarked,
+    images: row.images ? JSON.parse(row.images) : [],
     reply_to_post_id: row.reply_to_post_id,
+    thread_count: row.thread_count
   };
   if (row.repost_of_id) {
     return {
@@ -31,6 +34,7 @@ function serializePost(row) {
         id: row.o_post_id, text: row.o_text, author: publicUser(row, 'ou_'),
         created_at: row.o_created_at, likes_count: row.o_likes_count,
         reposts_count: row.o_reposts_count, comments_count: row.o_comments_count,
+        images: row.o_images ? JSON.parse(row.o_images) : [] // Добавил на случай, если посты с фото репостят
       } : null,
     };
   }
@@ -44,7 +48,8 @@ async function listPosts({ me, cursor, limit, where = '1 = 1', params = [] }) {
   const db = getDb();
   
   let sql = `${POST_SELECT} WHERE ${where}`;
-  const args = [me, me, ...params];
+  // ВАЖНО: теперь передаем me 3 раза, так как в POST_SELECT три знака вопроса
+  const args = [me, me, me, ...params];
   
   if (cursor) {
     sql += ` AND p.id < ?`;
@@ -63,7 +68,28 @@ async function listPosts({ me, cursor, limit, where = '1 = 1', params = [] }) {
 
 async function getPostRow(id, me) {
   const db = getDb();
-  return await db.get(`${POST_SELECT} WHERE p.id = ?`, [me, me, id]);
+  // Здесь тоже передаем me 3 раза
+  return await db.get(`${POST_SELECT} WHERE p.id = ?`, [me, me, me, id]);
+}
+
+async function feed(req) {
+  const me = req.user?.id ?? 0;
+  const { limit, cursor } = pageParams(req.query, config.pageSize);
+  const scope = req.query.scope === 'following' && req.user ? 'following' : 'all';
+
+  let where = `(p.reply_to_post_id IS NULL OR p.repost_of_id IS NOT NULL)`;
+  if (scope === 'following') {
+    where += ` AND (p.author_id = ? OR p.author_id IN (SELECT following_id FROM follows WHERE follower_id = ?))`;
+  }
+
+  const params = scope === 'following' ? [me, me] : [];
+
+  if (me > 0) {
+    where += ` AND NOT (p.repost_of_id IS NULL AND EXISTS(SELECT 1 FROM posts r WHERE r.repost_of_id = p.id AND r.author_id = ?))`;
+    params.push(me);
+  }
+
+  return { scope, ...(await listPosts({ me, cursor, limit, where, params })) };
 }
 
 async function feed(req) {
@@ -109,18 +135,36 @@ async function editPost(req) {
 async function getPost(req) {
   const db = getDb();
   const id = toId(req.params.id);
-  
-  // Ищем корневой пост, если передан ID из середины треда
-  const current = await db.get('SELECT reply_to_post_id FROM posts WHERE id = ?', [id]);
-  if (!current) throw notFound('Пост не найден');
-  const rootId = current.reply_to_post_id || id;
+  const me = req.user?.id ?? 0;
 
-  const row = await getPostRow(rootId, req.user?.id ?? 0);
-  
-  // Получаем все посты в этом треде
-  const threadRows = await db.all(`${POST_SELECT} WHERE p.reply_to_post_id = ? OR p.id = ? ORDER BY p.id ASC`, [req.user?.id ?? 0, req.user?.id ?? 0, rootId, rootId]);
-  
-  const targetId = row.repost_of_id || row.id;
+  // 1. Получаем запрашиваемый пост
+  const post = await getPostRow(id, me);
+  if (!post) throw notFound('Пост не найден');
+
+  // 2. Ищем корневой пост (поднимаемся вверх по reply_to_post_id)
+  let rootId = id;
+  let current = post;
+  while (current && current.reply_to_post_id) {
+    rootId = current.reply_to_post_id;
+    current = await db.get('SELECT reply_to_post_id FROM posts WHERE id = ?', [rootId]);
+  }
+
+  // 3. Собираем весь тред с помощью рекурсивного CTE (сверху вниз)
+  const threadRows = await db.all(`
+    WITH RECURSIVE thread AS (
+      SELECT id FROM posts WHERE id = ?
+      UNION ALL
+      SELECT p.id FROM posts p JOIN thread t ON p.reply_to_post_id = t.id
+    )
+    ${POST_SELECT}
+    WHERE p.id IN (SELECT id FROM thread)
+    ORDER BY p.created_at ASC, p.id ASC
+  `, [rootId, me, me]); // <--- ИСПРАВЛЕНО: сначала rootId, потом me
+
+  const thread = threadRows.map(serializePost);
+
+  // 4. Комментарии запрашиваем СТРОГО для того поста, который открыт (id)
+  const targetId = post.repost_of_id || post.id;
   const commentsRows = await db.all(
     `SELECT c.id, c.parent_id, c.text, c.created_at,
             u.id AS a_id, u.username AS a_username, u.display_name AS a_display_name, u.avatar_url AS a_avatar_url, u.role AS a_role
@@ -131,8 +175,8 @@ async function getPost(req) {
   const comments = commentsRows.map((c) => ({ id: c.id, parent_id: c.parent_id, text: c.text, created_at: c.created_at, author: publicUser(c, 'a_') }));
 
   return { 
-    post: serializePost(row), 
-    thread: threadRows.map(serializePost), // Отдаем весь тред
+    post: serializePost(post), 
+    thread,
     comments: buildTree(comments) 
   };
 }
@@ -228,6 +272,24 @@ async function addComment(req, res) {
   res.status(201);
   return { comment: { ...comment, author: req.user, children: [] } };
 }
+async function toggleBookmark(req, res) {
+  const id = toId(req.params.id);
+  
+  return await tx(async (db) => {
+    const post = await db.get('SELECT id, repost_of_id FROM posts WHERE id = ?', [id]);
+    if (!post) throw notFound('Пост не найден');
+    const targetId = post.repost_of_id || post.id;
+
+    const removed = await db.run('DELETE FROM bookmarks WHERE user_id = ? AND post_id = ?', [req.user.id, targetId]);
+    const bookmarked = removed.changes === 0;
+    
+    if (bookmarked) {
+      await db.run('INSERT INTO bookmarks (user_id, post_id) VALUES (?, ?)', [req.user.id, targetId]);
+    }
+    
+    return { post_id: targetId, bookmarked };
+  });
+}
 
 async function editPost(req) {
   const db = getDb();
@@ -263,4 +325,4 @@ async function deletePost(req) {
   return { deleted: true, id };
 }
 
-module.exports = { feed, getPost, createPost, editPost, toggleLike, toggleRepost, addComment, deletePost, listPosts };
+module.exports = { feed, getPost, createPost, editPost, toggleLike, toggleRepost, toggleBookmark, addComment, deletePost, listPosts };

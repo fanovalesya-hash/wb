@@ -13,5 +13,6 @@ router.delete('/posts/:id', requireAuth, handle(posts.deletePost));
 router.post('/posts/:id/like', requireAuth, handle(posts.toggleLike));
 router.post('/posts/:id/repost', requireAuth, handle(posts.toggleRepost));
 router.post('/posts/:id/comments', requireAuth, handle(posts.addComment));
+router.post('/posts/:id/bookmark', requireAuth, handle(posts.toggleBookmark));
 
 module.exports = router;
