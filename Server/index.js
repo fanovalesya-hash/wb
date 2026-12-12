@@ -1,4 +1,3 @@
-
 const express = require('express');
 const cors = require('cors');
 const cookieParser = require('cookie-parser');
@@ -10,8 +9,8 @@ const { notFoundHandler, errorHandler } = require('./middleware/errors');
 const path = require('path');
 const multer = require('multer');
 
+// Для WebSockets
 const http = require('http');
-const cookie = require('cookie');
 const jwt = require('jsonwebtoken');
 const socketModule = require('./socket');
 
@@ -22,11 +21,11 @@ app.use(express.json());
 app.use(cookieParser());
 app.use(
   cors({
-    origin: true, // Разрешаем запросы с клиента (localhost:3000)
-    credentials: true, // Важно! Разрешает передачу куки
+    origin: true,
+    credentials: true,
   })
 );
-// Разрешаем доступ к загруженным картинкам по ссылке /uploads/имя_файла
+
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
 // Настройка хранилища для картинок
@@ -42,24 +41,21 @@ const storage = multer.diskStorage({
 });
 const upload = multer({ storage });
 
-// Роут для загрузки фото (принимает до 4 файлов)
 app.post('/upload', upload.array('images', 4), (req, res) => {
   if (!req.files) return res.status(400).json({ error: 'Нет файлов' });
   const urls = req.files.map(f => `http://localhost:3001/uploads/${f.filename}`);
   res.json({ urls });
 });
 
-// Подключаем все роуты (без префикса /api, как ты и просила)
 app.use(apiRoutes);
 
-// Обработка ошибок (должна быть в самом конце)
 app.use(notFoundHandler);
 app.use(errorHandler);
 
-// Запуск сервера
 const port = config.port;
-
 const server = http.createServer(app);
+
+// Инициализация Socket.io
 const io = socketModule.init(server);
 
 // Авторизация сокетов
@@ -91,3 +87,21 @@ io.on('connection', (socket) => {
     console.log(`User ${socket.userId} disconnected`);
   });
 });
+
+// Запуск сервера
+(async () => {
+  try {
+    await initDb();
+    console.log('Database initialized successfully');
+    
+    await seedIfEmpty();
+    console.log('Database seeded (if empty)');
+    
+    server.listen(port, () => {
+      console.log(`Server listening on port ${port}!`);
+    });
+  } catch (error) {
+    console.error('Failed to initialize database:', error);
+    process.exit(1);
+  }
+})();
