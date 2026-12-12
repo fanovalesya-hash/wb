@@ -70,8 +70,23 @@ async function me(req) {
     'SELECT id, username, email, display_name, bio, avatar_url, role, karma, created_at FROM users WHERE id = ?',
     [req.user.id]
   );
-  const { unread } = await db.get('SELECT COUNT(*) AS unread FROM messages WHERE recipient_id = ? AND read_at IS NULL', [req.user.id]);
-  return { user, unread_messages: unread };
+  const { unread } = await db.get(
+    'SELECT COUNT(*) AS unread FROM messages WHERE recipient_id = ? AND read_at IS NULL',
+    [req.user.id]
+  );
+  const { unread_notifications } = await db.get(
+    'SELECT COUNT(*) AS unread_notifications FROM notifications WHERE user_id = ? AND read_at IS NULL',
+    [req.user.id]
+  );
+  const { unread_system_messages } = await db.get(
+    'SELECT COUNT(*) AS unread_system_messages FROM system_messages WHERE user_id = ? AND read_at IS NULL',
+    [req.user.id]
+  );
+  return { user, unread_messages: unread, unread_notifications, unread_system_messages, is_globally_banned: !!req.user.is_globally_banned  ,
+    unread_messages: unread,
+  unread_notifications,
+  unread_system_messages,
+  };
 }
 async function logout(req, res) {
   res.clearCookie(config.cookieName);

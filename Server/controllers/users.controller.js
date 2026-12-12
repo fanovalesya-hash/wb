@@ -8,32 +8,22 @@ async function getUser(req) {
   const db = getDb();
   const id = toId(req.params.id);
   const me = req.user?.id ?? 0;
-  
-  // Заменили @me и @id на ?
+
   const user = await db.get(
     `SELECT u.id, u.username, u.display_name, u.bio, u.avatar_url, u.role, u.karma, u.created_at,
             (SELECT COUNT(*) FROM follows WHERE following_id = u.id) AS followers_count,
             (SELECT COUNT(*) FROM follows WHERE follower_id = u.id) AS following_count,
             (SELECT COUNT(*) FROM posts WHERE author_id = u.id AND repost_of_id IS NULL) AS posts_count,
-            (SELECT COUNT(*) FROM topics WHERE author_id = u.id) AS topics_count,
-            EXISTS(SELECT 1 FROM follows WHERE follower_id = ? AND following_id = u.id) AS is_following
+            EXISTS(SELECT 1 FROM follows WHERE follower_id = ? AND following_id = u.id) AS is_following,
+            EXISTS(SELECT 1 FROM author_subscriptions WHERE follower_id = ? AND author_id = u.id) AS notify_new_posts
      FROM users u WHERE u.id = ?`,
-    [me, id] // Передаем массив параметров в нужном порядке
+    [me, me, id]
   );
   if (!user) throw notFound('Пользователь не найден');
 
-  const topics = await db.all(
-    `SELECT t.id, t.title, t.category_id, t.replies_count, t.is_pinned, t.created_at, c.name AS category_name
-     FROM topics t JOIN categories c ON c.id = t.category_id
-     WHERE t.author_id = ? ORDER BY t.id DESC LIMIT 20`,
-    [id]
-  );
-
   return {
-    user: { ...user, is_following: !!user.is_following, is_me: me === id },
-    // Убедись, что здесь params: [id], а не { uid: id }
+    user: { ...user, is_following: !!user.is_following, notify_new_posts: !!user.notify_new_posts, is_me: me === id },
     posts: await listPosts({ me, cursor: null, limit: config.pageSize, where: 'p.author_id = ?', params: [id] }),
-    topics: topics.map((t) => ({ ...t, is_pinned: !!t.is_pinned })),
   };
 }
 
@@ -117,5 +107,28 @@ async function setRole(req) {
   if (!result.changes) throw notFound('Пользователь не найден');
   return { user_id: id, role };
 }
+async function toggleAuthorNotifications(req) {
+  const db = getDb();
+  const me = req.user.id;
+  const authorId = toId(req.params.id);
+  if (authorId === me) throw badRequest('Нельзя подписаться на себя');
 
-module.exports = { getUser, getUserPosts, toggleFollow, updateMe, searchUsers, setRole };
+  const user = await db.get('SELECT 1 FROM users WHERE id = ?', [authorId]);
+  if (!user) throw notFound('Пользователь не найден');
+
+  const existing = await db.get(
+    'SELECT 1 FROM author_subscriptions WHERE follower_id = ? AND author_id = ?',
+    [me, authorId]
+  );
+  if (existing) {
+    await db.run('DELETE FROM author_subscriptions WHERE follower_id = ? AND author_id = ?', [me, authorId]);
+    return { author_id: authorId, notifications: false };
+  }
+  await db.run(
+    'INSERT INTO author_subscriptions (follower_id, author_id) VALUES (?, ?)',
+    [me, authorId]
+  );
+  return { author_id: authorId, notifications: true };
+}
+
+module.exports = { getUser, getUserPosts, toggleFollow, updateMe, searchUsers, setRole, getBookmarks, toggleAuthorNotifications };

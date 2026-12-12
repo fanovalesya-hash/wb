@@ -15,4 +15,7 @@ router.post('/posts/:id/repost', requireAuth, handle(posts.toggleRepost));
 router.post('/posts/:id/comments', requireAuth, handle(posts.addComment));
 router.post('/posts/:id/bookmark', requireAuth, handle(posts.toggleBookmark));
 
+router.post('/comments/:commentId/like', requireAuth, handle(posts.toggleCommentLike));
+router.post('/comments/:commentId/solution', requireAuth, handle(posts.markSolution));
+
 module.exports = router;

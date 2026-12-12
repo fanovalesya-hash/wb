@@ -6,10 +6,11 @@ const config = {
   jwtExpiresIn: '7d',
   cookieName: 'token',
   dbFile: path.resolve(__dirname, 'database.db'),
-  postMaxLength: Number(process.env.POST_MAX_LENGTH) || 280,
+
+  noteMaxLength: 400,
+  postMaxLength: 40000,
+  titleMaxLength: 250,
   commentMaxLength: 1000,
-  topicTitleMaxLength: 200,
-  replyMaxLength: 10000,
   messageMaxLength: 4000,
   pageSize: 20,
 };

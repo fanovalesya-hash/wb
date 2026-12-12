@@ -10,6 +10,11 @@ const { notFoundHandler, errorHandler } = require('./middleware/errors');
 const path = require('path');
 const multer = require('multer');
 
+const http = require('http');
+const cookie = require('cookie');
+const jwt = require('jsonwebtoken');
+const socketModule = require('./socket');
+
 const app = express();
 
 // Middleware
@@ -54,19 +59,35 @@ app.use(errorHandler);
 // Запуск сервера
 const port = config.port;
 
-(async () => {
+const server = http.createServer(app);
+const io = socketModule.init(server);
+
+// Авторизация сокетов
+io.use((socket, next) => {
+  const rawCookies = socket.handshake.headers.cookie || '';
+  const cookies = {};
+  rawCookies.split(';').forEach(c => {
+    const [key, ...val] = c.trim().split('=');
+    if (key) cookies[key] = val.join('=');
+  });
+  
+  const token = cookies[config.cookieName];
+  if (!token) return next(new Error('Authentication error'));
+  
   try {
-    await initDb();
-    console.log('Database initialized successfully');
-    
-    await seedIfEmpty();
-    console.log('Database seeded (if empty)');
-    
-    app.listen(port, () => {
-      console.log(`Server listening on port ${port}!`);
-    });
-  } catch (error) {
-    console.error('Failed to initialize database:', error);
-    process.exit(1);
+    const payload = jwt.verify(token, config.jwtSecret);
+    socket.userId = payload.sub;
+    next();
+  } catch (err) {
+    next(new Error('Authentication error'));
   }
-})();
+});
+
+io.on('connection', (socket) => {
+  socket.join(`user_${socket.userId}`);
+  console.log(`⚡ User ${socket.userId} connected to real-time`);
+  
+  socket.on('disconnect', () => {
+    console.log(`User ${socket.userId} disconnected`);
+  });
+});

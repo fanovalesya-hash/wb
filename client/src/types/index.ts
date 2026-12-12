@@ -1,10 +1,10 @@
-// --- Общие типы ---
 export type Role = 'admin' | 'mod' | 'user';
+export type PostType = 'note' | 'post';
 
 export interface User {
   id: number;
   username: string;
-  email?: string; // Приходит только в /auth/me
+  email?: string;
   display_name: string;
   bio: string;
   avatar_url: string | null;
@@ -16,73 +16,132 @@ export interface User {
   followers_count?: number;
   following_count?: number;
   posts_count?: number;
-  topics_count?: number;
+  is_banned?: boolean; // <-- Добавили
 }
 
-// --- Посты (Лента) ---
+export interface Tag {
+  id: number;
+  name: string;
+  is_community: boolean;
+  community_id: number | null;
+}
+
+export interface Community {
+  id: number;
+  tag_id: number;
+  tag_name: string;
+  description: string;
+  avatar_url: string | null;
+  rules: string;
+  created_at: string;
+  subscribers_count: number;  // <-- Добавили
+  posts_count: number;        // <-- Добавили
+  is_subscribed: boolean;
+  notify_new_posts: boolean;
+  is_keeper: boolean;
+  keepers?: User[];
+}
+export interface CommunityCandidate {
+  id: number;
+  tag_id: number;
+  tag_name: string;
+  unique_authors_count: number;
+  detected_at: string;
+  status: 'pending' | 'approved' | 'rejected';
+}
+
+export interface TagReputation {
+  tag_id: number;
+  tag_name: string;
+  score: number;
+}
+
 export interface Post {
   id: number;
   author: User;
   created_at: string;
   type: 'post' | 'repost';
+  post_type: PostType;
+  title: string | null;
+  text?: string;
+  tags?: Tag[];
   liked: boolean;
   reposted: boolean;
-  // Поля для обычного поста
-  text?: string;
+  bookmarked: boolean;
+  reply_to_post_id: number | null;
+  thread_count?: number;
   likes_count?: number;
   reposts_count?: number;
   comments_count?: number;
-  // Поля для репоста
-  original?: Post | null; 
-  thread_count?: number;
-  images: string[]; // <--- Добавили
-  bookmarked: boolean;
-  reply_to_post_id: number | null;
+  top_comment?: Comment | null;
+  is_hidden?: boolean;
+  hidden_reason?: string | null;
+  images: string[];
+  original?: Post | null;
 }
 
 export interface Comment {
   id: number;
   parent_id: number | null;
+  quote_comment_id: number | null;
   text: string;
   created_at: string;
   author: User;
   children: Comment[];
+  likes_count?: number;
+  liked?: boolean;
+  is_solution?: boolean;
+  is_hidden?: boolean;
+  tag_reputation_weight?: number;
 }
 
-// --- Форум ---
-export interface Category {
+export interface Notification {
   id: number;
-  name: string;
-  slug: string;
-  description: string;
-  position: number;
-  topics_count?: number;
-  last_activity_at?: string;
-}
-
-export interface Topic {
-  id: number;
-  category_id: number;
-  title: string;
-  body: string;
-  is_pinned: boolean;
-  is_locked: boolean;
-  replies_count: number;
+  type: 'comment' | 'like' | 'repost' | 'new_post' | 'system';
+  actor: User | null;
+  post_id: number | null;
+  comment_id: number | null;
+  community_id: number | null;
+  payload: any;
+  read_at: string | null;
   created_at: string;
-  last_activity_at: string;
-  author: User;
+  preview?: {
+    post_title: string | null;
+    post_text: string | null;
+    post_type: string | null;
+    comment_text: string | null;
+    community_name: string | null;
+  };
 }
 
-export interface Reply {
+export interface SystemMessage {
   id: number;
-  parent_id: number | null;
-  body: string;
+  type: string;
+  text: string;
+  read_at: string | null;
   created_at: string;
-  author: User;
-  children: Reply[];
 }
 
-// --- Личные сообщения ---
+export interface Report {
+  id: number;
+  reporter: User;
+  target_type: 'post' | 'comment' | 'user' | 'community';
+  target_id: number;
+  reason: string;
+  status: 'pending' | 'resolved' | 'rejected';
+  created_at: string;
+}
+
+export interface Appeal {
+  id: number;
+  user: User;
+  target_type: 'post_ban' | 'user_ban';
+  target_id: number;
+  text: string;
+  status: 'pending' | 'resolved' | 'rejected';
+  created_at: string;
+}
+
 export interface Message {
   id: number;
   conversation_id: number;
@@ -95,25 +154,20 @@ export interface Message {
 }
 
 export interface Conversation {
-  id: number;
-  user: User;
+  id: number | 'system';
+  user: User | { id: 'system'; username: 'system'; display_name: 'SYSTEMA'; avatar_url: null; role: 'system'; is_system: true };
   unread_count: number;
   last_message: {
     id: number;
     text: string;
-    sender_id: number;
+    sender_id: number | 'system';
     is_read: boolean;
     created_at: string;
   } | null;
 }
 
-// --- Ответы API (пагинация и ошибки) ---
 export interface ApiError {
-  error: {
-    status: number;
-    message: string;
-    details?: any;
-  };
+  error: { status: number; message: string; details?: any };
 }
 
 export interface PaginatedPosts {
@@ -122,10 +176,22 @@ export interface PaginatedPosts {
   next_cursor: number | null;
 }
 
-export interface PaginatedTopics {
-  category: Category;
-  items: Topic[];
-  page: number;
-  total: number;
-  pages: number;
+export interface PaginatedCommunities {
+  items: Community[];
+  next_cursor: number | null;
+}
+
+export interface PaginatedNotifications {
+  items: Notification[];
+  next_cursor: number | null;
+  unread_count: number;
+}
+
+export interface CommunityCandidate {
+  id: number;
+  tag_id: number;
+  tag_name: string;
+  unique_authors_count: number;
+  detected_at: string;
+  status: 'pending' | 'approved' | 'rejected';
 }
