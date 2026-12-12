@@ -2,6 +2,7 @@ const { getDb, tx } = require('../db/db');
 const { config } = require('../config');
 const { badRequest, forbidden, notFound, toId, requireText } = require('../utils/http');
 const { publicUser } = require('../utils/serialize');
+const socket = require('../socket');
 
 const pair = (a, b) => (a < b ? [a, b] : [b, a]);
 
@@ -152,7 +153,15 @@ async function sendMessage(req, res) {
     );
     const msg = await db.get('SELECT * FROM messages WHERE id = ?', [result.lastID]);
     await db.run('UPDATE conversations SET last_message_id = ?, last_message_at = ? WHERE id = ?', [msg.id, msg.created_at, conv.id]);
-    return serializeMessage(msg);
+    
+    const serialized = serializeMessage(msg);
+        try {
+      const io = socket.getIO();
+      io.to(`user_${recipientId}`).emit('new_message', serialized);
+      io.to(`user_${me}`).emit('new_message', serialized);
+    } catch (e) { console.error('Socket error', e.message); }
+
+    return serialized;
   });
 
   try {

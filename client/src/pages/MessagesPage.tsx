@@ -8,7 +8,7 @@ export default function MessagesPage() {
   const { userId } = useParams<{ userId?: string }>();
   const activeUserId = userId === 'system' ? 'system' : userId ? Number(userId) : null;
   const navigate = useNavigate();
- const socket = useSocket();
+  const socket = useSocket();
 
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -75,21 +75,36 @@ export default function MessagesPage() {
     if (!text.trim() || !activeUserId || activeUserId === 'system') return;
     try {
       const { message } = await api.messages.sendMessage(activeUserId as number, text);
-      setMessages([...messages, message]);
+      // Оптимистичное обновление: добавляем наше сообщение, но проверяем на дубликат
+      setMessages(prev => {
+        if (prev.find(m => m.id === message.id)) return prev;
+        return [...prev, message];
+      });
       setText('');
       // Обновляем сайдбар
       api.messages.conversations().then(data => setConversations(data.items));
     } catch (err: any) { alert(err.message); }
   };
 
-   useEffect(() => {
+  // Реалтайм: прием сообщений от собеседника
+  useEffect(() => {
     if (!socket) return;
     
     const handleMsg = (msg: Message) => {
-      if (activeUserId === msg.sender_id) {
-        setMessages(prev => [...prev, msg]);
-        api.messages.markRead(msg.id).catch(() => {});
+      // Если сообщение относится к текущему открытому чату
+      if (activeUserId === msg.sender_id || activeUserId === msg.recipient_id) {
+        setMessages(prev => {
+          // Предотвращаем дубликаты
+          if (prev.find(m => m.id === msg.id)) return prev;
+          return [...prev, msg];
+        });
+        
+        // Если сообщение пришло от собеседника — помечаем прочитанным
+        if (msg.sender_id === activeUserId) {
+          api.messages.markRead(msg.id).catch(() => {});
+        }
       }
+      // В любом случае обновляем список чатов (чтобы в сайдбаре обновилось последнее сообщение)
       api.messages.conversations().then(data => setConversations(data.items));
     };
 
